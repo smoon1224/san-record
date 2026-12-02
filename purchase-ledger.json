@@ -9148,6 +9148,15 @@
       "amount": 17180,
       "product": "수영가방",
       "createdAt": 99100
+    },
+    {
+      "id": "a27aac85-1889-456c-8a1b-1a90d8dc08ac",
+      "date": "2026-12-02",
+      "shopId": "shop-11",
+      "cardId": "card-8",
+      "amount": 100,
+      "product": "test",
+      "createdAt": 1796200065813
     }
   ],
   "imports": [
