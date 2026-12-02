@@ -45,11 +45,6 @@ async function unlockPassword() {
     sessionStorage.setItem(ACCESS_SESSION_KEY, "unlocked");
     document.body.classList.remove("auth-locked");
     dialog.close();
-    if (document.querySelector("#investment-form") && !document.querySelector('script[src*="investment.js"]')) {
-      const script = document.createElement("script");
-      script.src = `investment.js?v=investment-json-${Date.now()}`;
-      document.body.append(script);
-    }
   } catch (error) {
     console.error(error);
     message.textContent = "잠금 파일을 확인하지 못했습니다.";

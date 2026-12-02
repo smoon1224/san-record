@@ -164,6 +164,16 @@ th:last-child, td:last-child { padding-right: 11px; }
 @keyframes settle-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 
 .password-hint { margin: -4px 0 0; color: #929a90; font-size: 10px; }
+.status-dot.is-warning { background: #d49445; box-shadow: 0 0 0 3px #f4e6d2; }
+.status-dot.is-error { background: var(--coral); box-shadow: 0 0 0 3px #f5e0da; }
+.sync-remember { display: flex; align-items: center; gap: 8px; color: #5b655b; font-size: 11px; cursor: pointer; }
+.sync-remember input { width: 15px; height: 15px; accent-color: var(--green); }
+.sync-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.sync-actions .button-danger { border-color: #ead3cc; color: #9a5a4d; }
+.sync-actions .button-danger:hover { background: #fdf4f2; }
+.sync-help { margin: 12px 0 0; padding: 10px 12px; border-radius: 4px; background: #f4f6f1; color: #6c756b; font-size: 10px; line-height: 1.55; }
+.button-sync-pending { border-color: #dfc39d; color: #8c5e24; }
+
 
 @media (max-width: 1100px) {
   .sidebar { width: 205px; }

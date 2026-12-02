@@ -8,9 +8,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
-    <script src="access-lock.js?v=password-lock-1" defer></script>
-    <script src="app.js?v=password-lock-1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=github-sync-3" />
+    <script src="github-sync.js?v=github-sync-3" defer></script>
+    <script src="access-lock.js?v=password-lock-2" defer></script>
+    <script src="app.js?v=github-sync-3" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -27,7 +28,7 @@
         <button class="side-link" id="manage-cards-side"><span class="side-icon">▭</span>구매 수단 관리</button>
         <div class="sidebar-bottom">
           <span class="status-dot"></span>
-          <span id="storage-status">이 브라우저에 저장</span>
+          <span id="storage-status">GitHub 동기화 확인 중...</span>
         </div>
       </aside>
 
@@ -36,8 +37,10 @@
           <div class="breadcrumb">MY SPACE <span>/</span> 구매 내역</div>
           <div class="topbar-actions">
             <span class="today-label" id="today-label"></span>
-            <button class="button button-quiet" id="account-button" type="button">로그인</button>
-            <button class="button button-quiet" id="export-button" type="button"><span aria-hidden="true">↓</span> CSV 내보내기</button>
+            <button class="button button-quiet" id="github-sync-button" type="button">GitHub 연결</button>
+            <button class="button button-quiet" id="restore-csv-button" type="button">CSV 복원</button>
+            <input id="restore-csv-file" class="visually-hidden" type="file" accept=".csv,text/csv" />
+            <button class="button button-quiet" id="export-button" type="button"><span aria-hidden="true">↓</span> CSV 백업</button>
           </div>
         </header>
 
@@ -110,7 +113,7 @@
             </nav>
           </div>
         </section>
-        <footer class="page-footer"><span>산 기록 <i></i> 작은 기록이 더 나은 소비를 만듭니다.</span><span>LOCAL ONLY · YOUR DATA STAYS HERE</span></footer>
+        <footer class="page-footer"><span>산 기록 <i></i> 작은 기록이 더 나은 소비를 만듭니다.</span><span>GITHUB SYNCED · CROSS-DEVICE LEDGER</span></footer>
       </main>
     </div>
 
@@ -120,6 +123,20 @@
       <form class="manager-form" id="manager-form"><label class="visually-hidden" for="manager-name">이름</label><input id="manager-name" type="text" maxlength="40" placeholder="이름 입력" required /><button class="button button-primary" id="manager-submit" type="submit">추가</button></form>
       <p class="manager-hint" id="manager-hint"></p>
       <ul class="manager-list" id="manager-list"></ul>
+    </dialog>
+    <dialog class="manager-dialog github-sync-dialog" id="github-sync-dialog" aria-labelledby="github-sync-title">
+      <div class="dialog-header"><div><p class="eyebrow">GITHUB LEDGER <span class="eyebrow-line"></span></p><h2 id="github-sync-title">GitHub 장부 동기화</h2></div><button class="icon-button" id="close-github-sync" type="button" aria-label="닫기">×</button></div>
+      <form class="auth-form" id="github-sync-form">
+        <label class="auth-field"><span>GitHub 토큰</span><input id="github-token" type="password" autocomplete="off" placeholder="github_pat_... (Contents: Read and write)" required /></label>
+        <button class="button button-primary" type="submit">토큰 연결 및 동기화</button>
+      </form>
+      <div class="sync-actions">
+        <button class="button button-quiet" id="github-pull-button" type="button">최신 데이터 불러오기</button>
+        <button class="button button-quiet hidden" id="github-push-button" type="button">현재 데이터 저장</button>
+        <button class="button button-quiet button-danger hidden" id="github-disconnect-button" type="button">연결 해제</button>
+      </div>
+      <p class="account-message" id="github-sync-message" role="status" aria-live="polite"></p>
+      <p class="sync-help">장부는 공개 저장소에 저장되어 누구나 볼 수 있습니다. 토큰은 현재 탭 세션에만 유지됩니다. CSV 복원은 구매 장부 전체를 덮어씁니다.</p>
     </dialog>
     <dialog class="manager-dialog account-dialog" id="account-dialog" aria-labelledby="account-title">
       <div class="dialog-header"><div><p class="eyebrow">PRIVATE LEDGER <span class="eyebrow-line"></span></p><h2 id="account-title">비밀번호 잠금</h2></div></div>

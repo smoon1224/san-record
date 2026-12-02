@@ -8,8 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="investment.css" />
+    <link rel="stylesheet" href="styles.css?v=github-sync-3" />
+    <link rel="stylesheet" href="investment.css?v=github-sync-3" />
   </head>
   <body>
     <div class="app-shell">
@@ -22,13 +22,13 @@
         <p class="side-label">WORKSPACE</p>
         <a class="side-link" href="index.html"><span class="side-icon">▤</span>구매 내역</a>
         <a class="side-link active" href="investment.html"><span class="side-icon">↗</span>투자 장부</a>
-        <div class="sidebar-bottom"><span class="status-dot"></span><span>이 브라우저에 저장</span></div>
+        <div class="sidebar-bottom"><span class="status-dot"></span><span id="storage-status">GitHub 동기화 확인 중...</span></div>
       </aside>
 
       <main class="main-content" id="top">
         <header class="topbar">
           <div class="breadcrumb">MY SPACE <span>/</span> 투자 장부</div>
-          <div class="topbar-actions"><span class="today-label" id="today-label"></span><button class="button button-quiet" id="investment-export" type="button">CSV 내보내기</button></div>
+          <div class="topbar-actions"><span class="today-label" id="today-label"></span><button class="button button-quiet" id="github-sync-button" type="button">GitHub 연결</button><button class="button button-quiet" id="investment-restore-button" type="button">CSV 복원</button><input id="investment-restore-file" class="visually-hidden" type="file" accept=".csv,text/csv" /><button class="button button-quiet" id="investment-export" type="button">CSV 백업</button></div>
         </header>
 
         <section class="page-heading">
@@ -70,9 +70,24 @@
             <div class="empty-state" id="investment-empty"><span class="empty-mark">＋</span><strong>아직 기록이 없어요</strong><p>달러 수입, 환전 또는 투자 금액을 입력해 주세요.</p></div>
           </div>
         </section>
-        <footer class="page-footer"><span>산 기록 <i></i> 달러와 원화 흐름을 정확하게.</span><span>LOCAL ONLY · YOUR DATA STAYS HERE</span></footer>
+        <footer class="page-footer"><span>산 기록 <i></i> 달러와 원화 흐름을 정확하게.</span><span>GITHUB SYNCED · CROSS-DEVICE LEDGER</span></footer>
       </main>
     </div>
+
+    <dialog class="manager-dialog github-sync-dialog" id="github-sync-dialog" aria-labelledby="github-sync-title">
+      <div class="dialog-header"><div><p class="eyebrow">GITHUB LEDGER <span class="eyebrow-line"></span></p><h2 id="github-sync-title">GitHub 장부 동기화</h2></div><button class="icon-button" id="close-github-sync" type="button" aria-label="닫기">×</button></div>
+      <form class="auth-form" id="github-sync-form">
+        <label class="auth-field"><span>GitHub 토큰</span><input id="github-token" type="password" autocomplete="off" placeholder="github_pat_... (Contents: Read and write)" required /></label>
+        <button class="button button-primary" type="submit">토큰 연결 및 동기화</button>
+      </form>
+      <div class="sync-actions">
+        <button class="button button-quiet" id="github-pull-button" type="button">최신 데이터 불러오기</button>
+        <button class="button button-quiet hidden" id="github-push-button" type="button">현재 데이터 저장</button>
+        <button class="button button-quiet button-danger hidden" id="github-disconnect-button" type="button">연결 해제</button>
+      </div>
+      <p class="account-message" id="github-sync-message" role="status" aria-live="polite"></p>
+      <p class="sync-help">장부는 공개 저장소에 저장되어 누구나 볼 수 있습니다. 토큰은 현재 탭 세션에만 유지됩니다. CSV 복원은 투자 장부 전체를 덮어씁니다.</p>
+    </dialog>
 
     <dialog class="manager-dialog" id="investment-account-dialog" aria-labelledby="investment-password-title">
       <div class="dialog-header"><div><p class="eyebrow">PRIVATE LEDGER <span class="eyebrow-line"></span></p><h2 id="investment-password-title">비밀번호 잠금</h2></div></div>
@@ -80,7 +95,8 @@
       <p class="account-message" id="investment-password-message" role="status"></p>
     </dialog>
     <div class="toast" id="investment-toast" role="status"></div>
-    <script src="access-lock.js?v=investment-password-6" defer></script>
-    <script src="investment.js?v=investment-json-2" defer></script>
+    <script src="github-sync.js?v=github-sync-3" defer></script>
+    <script src="access-lock.js?v=investment-password-7" defer></script>
+    <script src="investment-cloud.js?v=github-sync-3" defer></script>
   </body>
 </html>

@@ -1,4 +1,3 @@
-﻿const STORAGE_KEY = "san-record-ledger-v1";
 const PAGE_SIZE_STORAGE_KEY = "san-record-page-size-v1";
 const PAGE_SIZES = [20, 50, 100];
 const defaultState = {
@@ -8,26 +7,27 @@ const defaultState = {
   imports: [],
 };
 
-function loadState() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && Array.isArray(saved.shops) && Array.isArray(saved.cards) && Array.isArray(saved.purchases)) {
-      return { ...saved, imports: Array.isArray(saved.imports) ? saved.imports : [] };
-    }
-  } catch (error) {
-    console.warn("저장된 구매 기록을 읽지 못했습니다.", error);
+function normalizeState(raw) {
+  if (raw && Array.isArray(raw.shops) && Array.isArray(raw.cards) && Array.isArray(raw.purchases)) {
+    return {
+      shops: raw.shops,
+      cards: raw.cards,
+      purchases: raw.purchases,
+      imports: Array.isArray(raw.imports) ? raw.imports : [],
+    };
   }
   return structuredClone(defaultState);
 }
 
-let state = loadState();
+let state = structuredClone(defaultState);
 let editingPurchaseId = null;
 let managingType = "shops";
 let editingListItemId = null;
 let toastTimer;
 let currentPage = 1;
-const storedPageSize = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+const storedPageSize = Number(sessionStorage.getItem(PAGE_SIZE_STORAGE_KEY));
 let pageSize = PAGE_SIZES.includes(storedPageSize) ? storedPageSize : 20;
+let userChangedMonthFilter = false;
 
 const purchaseForm = document.querySelector("#purchase-form");
 const shopSelect = document.querySelector("#purchase-shop");
@@ -47,9 +47,27 @@ const pageNumber = document.querySelector("#page-number");
 const previousPageButton = document.querySelector("#previous-page");
 const nextPageButton = document.querySelector("#next-page");
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function renderAll() {
+  renderOptions();
+  renderRecords();
+  renderSummary();
+  if (managerDialog.open) renderManager();
 }
+
+function applyState(nextState) {
+  state = normalizeState(nextState);
+  if (!userChangedMonthFilter && (state.imports.length || state.purchases.length)) {
+    document.querySelector("#month-filter").value = "";
+  }
+  renderAll();
+}
+
+const syncController = window.GitHubLedgerSync?.createController({
+  path: "purchase-ledger.json",
+  getLocalState: () => state,
+  applyRemoteState: applyState,
+  onToast: (message) => showToast(message),
+});
 
 function dateString(date = new Date()) {
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -63,13 +81,6 @@ function formatCurrency(amount) {
 function formatDate(value) {
   const [year, month, day] = value.split("-");
   return `${year}.${month}.${day}`;
-}
-
-function persistAndRender() {
-  saveState();
-  renderOptions();
-  renderRecords();
-  renderSummary();
 }
 
 function renderOptions() {
@@ -258,13 +269,22 @@ function beginPurchaseEdit(purchase) {
   purchaseProduct.focus({ preventScroll: true });
 }
 
-function deletePurchase(id) {
+function commitLedgerChange(mutator, message) {
+  if (syncController) {
+    return syncController.commitMutation(mutator, { message });
+  }
+  showToast("GitHub 장부 연결을 사용할 수 없습니다. 새로고침 후 다시 시도해 주세요.");
+  return Promise.resolve({ changed: false, synced: false, reason: "controller-unavailable" });
+}
+
+async function deletePurchase(id) {
   const purchase = state.purchases.find((item) => item.id === id);
   if (!purchase || !window.confirm(`'${purchase.product}' 기록을 삭제할까요?`)) return;
-  state.purchases = state.purchases.filter((item) => item.id !== id);
   if (editingPurchaseId === id) resetPurchaseForm();
-  persistAndRender();
-  showToast("구매 기록을 삭제했습니다.");
+  const result = await commitLedgerChange((draft) => {
+    draft.purchases = draft.purchases.filter((item) => item.id !== id);
+  }, `Delete purchase: ${purchase.product}`);
+  if (result.synced) showToast("구매 기록을 삭제하고 GitHub에 저장했습니다.");
 }
 
 function openManager(type) {
@@ -308,21 +328,29 @@ function renderManager() {
   });
 }
 
-function deleteManagedItem(item, isShop) {
+async function deleteManagedItem(item, isShop) {
   const property = isShop ? "shopId" : "cardId";
   if (state.purchases.some((purchase) => purchase[property] === item.id)) {
     showToast("구매 기록에서 사용 중인 항목은 삭제할 수 없습니다.");
     return;
   }
-  state[managingType] = state[managingType].filter((candidate) => candidate.id !== item.id);
+  const type = managingType;
   if (editingListItemId === item.id) editingListItemId = null;
-  persistAndRender();
+  const result = await commitLedgerChange((draft) => {
+    if (draft.purchases.some((purchase) => purchase[property] === item.id)) {
+      showToast("구매 기록에서 사용 중인 항목은 삭제할 수 없습니다.");
+      return false;
+    }
+    draft[type] = draft[type].filter((candidate) => candidate.id !== item.id);
+    return draft;
+  }, `Delete ${type} item: ${item.name}`);
+  if (!result.changed) return;
   renderManager();
-  showToast("목록에서 삭제했습니다.");
+  if (result.synced) showToast("목록을 삭제해 GitHub에 저장했습니다.");
 }
 
 function exportCsv() {
-  const purchases = getVisiblePurchases();
+  const purchases = [...state.purchases].sort((left, right) => right.date.localeCompare(left.date));
   if (!purchases.length) {
     showToast("내보낼 구매 기록이 없습니다.");
     return;
@@ -339,51 +367,151 @@ function exportCsv() {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `san-record-${dateString()}.csv`;
+  link.download = `purchase-ledger-backup-${dateString()}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }
 
-purchaseForm.addEventListener("submit", (event) => {
+function parseBackupAmount(value, { integer = true } = {}) {
+  const normalized = String(value ?? "").replace(/[₩,$\s]/g, "");
+  const amount = Number(normalized);
+  if (!Number.isFinite(amount) || (integer && !Number.isSafeInteger(amount))) {
+    throw new Error(`금액을 확인할 수 없습니다: ${value}`);
+  }
+  return amount;
+}
+
+function parsePurchaseBackup(csvText) {
+  const rows = window.GitHubLedgerSync.parseCsv(csvText);
+  if (rows.length < 1) throw new Error("CSV가 비어 있습니다.");
+  const headers = rows[0].map((header) => header.trim().replace(/^\uFEFF/, ""));
+  const columns = {
+    date: headers.indexOf("구매 날짜"),
+    product: headers.indexOf("구매한 물품"),
+    shop: headers.indexOf("쇼핑몰"),
+    card: headers.indexOf("구매 수단"),
+    amount: headers.indexOf("금액"),
+  };
+  if (Object.values(columns).some((index) => index < 0)) {
+    throw new Error("구매 백업 CSV 열(날짜, 물품, 쇼핑몰, 구매 수단, 금액)을 확인해 주세요.");
+  }
+
+  const shops = [];
+  const cards = [];
+  const shopIds = new Map();
+  const cardIds = new Map();
+  const purchases = rows.slice(1).map((cells, index) => {
+    const date = String(cells[columns.date] ?? "").trim().replaceAll(".", "-");
+    const product = String(cells[columns.product] ?? "").trim();
+    const shopName = String(cells[columns.shop] ?? "").trim();
+    const cardName = String(cells[columns.card] ?? "").trim();
+    const amount = parseBackupAmount(cells[columns.amount]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !product || !shopName || !cardName || amount < 1) {
+      throw new Error(`CSV ${index + 2}행의 날짜, 물품, 쇼핑몰, 구매 수단 또는 금액을 확인해 주세요.`);
+    }
+    if (!shopIds.has(shopName)) {
+      const id = crypto.randomUUID();
+      shopIds.set(shopName, id);
+      shops.push({ id, name: shopName });
+    }
+    if (!cardIds.has(cardName)) {
+      const id = crypto.randomUUID();
+      cardIds.set(cardName, id);
+      cards.push({ id, name: cardName });
+    }
+    return {
+      id: crypto.randomUUID(),
+      date,
+      product,
+      shopId: shopIds.get(shopName),
+      cardId: cardIds.get(cardName),
+      amount,
+      createdAt: Date.now() - index,
+    };
+  });
+  return { shops, cards, purchases, imports: [] };
+}
+
+async function restorePurchaseCsv(file) {
+  if (!syncController || !window.GitHubLedgerSync.hasToken()) {
+    showToast("먼저 GitHub 토큰을 연결해야 CSV 복원 결과를 저장할 수 있습니다.");
+    syncController?.openDialog();
+    return;
+  }
+  try {
+    const restored = parsePurchaseBackup(await file.text());
+    if (!window.confirm(`${restored.purchases.length.toLocaleString("ko-KR")}건으로 현재 구매 장부 전체를 덮어쓸까요?`)) return;
+    const result = await syncController.commitMutation((draft) => Object.assign(draft, restored), {
+      message: `Restore purchase ledger from CSV (${restored.purchases.length} rows)`,
+    });
+    if (result.synced) showToast("CSV 백업으로 장부를 복원해 GitHub에 저장했습니다.");
+  } catch (error) {
+    showToast(error.message || "CSV 복원에 실패했습니다.");
+  }
+}
+
+purchaseForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!purchaseForm.reportValidity()) return;
-  const wasEditing = Boolean(editingPurchaseId);
+  const targetId = editingPurchaseId;
+  const wasEditing = Boolean(targetId);
   const purchase = {
-    id: editingPurchaseId ?? crypto.randomUUID(),
+    id: targetId ?? crypto.randomUUID(),
     date: purchaseDate.value,
     shopId: shopSelect.value,
     cardId: cardSelect.value,
     amount: Number(purchaseAmount.value),
     product: purchaseProduct.value.trim(),
-    createdAt: editingPurchaseId ? state.purchases.find((item) => item.id === editingPurchaseId)?.createdAt ?? Date.now() : Date.now(),
+    createdAt: targetId ? state.purchases.find((item) => item.id === targetId)?.createdAt ?? Date.now() : Date.now(),
   };
   if (!purchase.product || !Number.isSafeInteger(purchase.amount) || purchase.amount < 1) {
     showToast("물품명과 올바른 금액을 입력해 주세요.");
     return;
   }
-  if (editingPurchaseId) state.purchases = state.purchases.map((item) => item.id === editingPurchaseId ? purchase : item);
-  else state.purchases.push(purchase);
   currentPage = 1;
-  persistAndRender();
+  const result = await commitLedgerChange((draft) => {
+    if (wasEditing) {
+      const exists = draft.purchases.some((item) => item.id === targetId);
+      draft.purchases = exists
+        ? draft.purchases.map((item) => (item.id === targetId ? purchase : item))
+        : [...draft.purchases, purchase];
+    } else {
+      draft.purchases.push(purchase);
+    }
+  }, `${wasEditing ? "Update" : "Add"} purchase: ${purchase.product}`);
+  if (!result.changed) return;
   resetPurchaseForm();
-  showToast(wasEditing ? "구매 기록을 수정했습니다." : "구매 기록을 추가했습니다.");
+  if (result.synced) showToast(wasEditing ? "구매 기록을 수정해 GitHub에 저장했습니다." : "구매 기록을 추가해 GitHub에 저장했습니다.");
 });
 
-managerForm.addEventListener("submit", (event) => {
+managerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = managerName.value.trim();
   if (!name) return;
   const items = state[managingType];
-  if (items.some((item) => item.name.toLocaleLowerCase("ko-KR") === name.toLocaleLowerCase("ko-KR") && item.id !== editingListItemId)) {
+  const targetId = editingListItemId;
+  const type = managingType;
+  if (items.some((item) => item.name.toLocaleLowerCase("ko-KR") === name.toLocaleLowerCase("ko-KR") && item.id !== targetId)) {
     showToast("이미 등록된 이름입니다.");
     return;
   }
-  if (editingListItemId) state[managingType] = items.map((item) => item.id === editingListItemId ? { ...item, name } : item);
-  else items.push({ id: crypto.randomUUID(), name });
+  const newItemId = targetId ?? crypto.randomUUID();
   editingListItemId = null;
-  persistAndRender();
+  const result = await commitLedgerChange((draft) => {
+    const draftItems = draft[type];
+    if (draftItems.some((item) => item.name.toLocaleLowerCase("ko-KR") === name.toLocaleLowerCase("ko-KR") && item.id !== targetId)) {
+      return false;
+    }
+    if (targetId) {
+      draft[type] = draftItems.map((item) => (item.id === targetId ? { ...item, name } : item));
+    } else {
+      draftItems.push({ id: newItemId, name });
+    }
+    return draft;
+  }, `${targetId ? "Update" : "Add"} ${type}: ${name}`);
+  if (!result.changed) return;
   renderManager();
-  showToast("목록을 저장했습니다.");
+  if (result.synced) showToast("목록을 저장하고 GitHub에 동기화했습니다.");
 });
 
 document.querySelector("#manage-shops-side").addEventListener("click", () => openManager("shops"));
@@ -394,14 +522,14 @@ document.querySelector("#shop-tab").addEventListener("click", () => { managingTy
 document.querySelector("#card-tab").addEventListener("click", () => { managingType = "cards"; editingListItemId = null; renderManager(); });
 document.querySelector("#close-manager").addEventListener("click", () => managerDialog.close());
 document.querySelector("#cancel-edit").addEventListener("click", resetPurchaseForm);
-document.querySelector("#month-filter").addEventListener("input", () => { currentPage = 1; renderRecords(); });
+document.querySelector("#month-filter").addEventListener("input", () => { userChangedMonthFilter = true; currentPage = 1; renderRecords(); });
 document.querySelector("#search-input").addEventListener("input", () => { currentPage = 1; renderRecords(); });
 pageSizeSelect.addEventListener("change", () => {
   const selectedSize = Number(pageSizeSelect.value);
   if (!PAGE_SIZES.includes(selectedSize)) return;
   pageSize = selectedSize;
   currentPage = 1;
-  localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(pageSize));
+  sessionStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(pageSize));
   renderRecords();
 });
 previousPageButton.addEventListener("click", () => {
@@ -415,18 +543,45 @@ nextPageButton.addEventListener("click", () => {
   renderRecords();
 });
 document.querySelector("#export-button").addEventListener("click", exportCsv);
+const purchaseRestoreInput = document.querySelector("#restore-csv-file");
+document.querySelector("#restore-csv-button").addEventListener("click", () => purchaseRestoreInput.click());
+purchaseRestoreInput.addEventListener("change", async () => {
+  const [file] = purchaseRestoreInput.files || [];
+  if (file) await restorePurchaseCsv(file);
+  purchaseRestoreInput.value = "";
+});
 managerDialog.addEventListener("click", (event) => {
   if (event.target === managerDialog) managerDialog.close();
 });
 
 document.querySelector("#today-label").textContent = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(new Date());
-document.querySelector("#month-filter").value = state.imports.length ? "" : dateString().slice(0, 7);
+document.querySelector("#month-filter").value = state.imports.length || state.purchases.length ? "" : dateString().slice(0, 7);
 pageSizeSelect.value = String(pageSize);
 purchaseDate.value = dateString();
+
+const previousImportCount = state.imports.length;
 importLegacyRecordsFromHash();
-seedLegacyLedgerIfEmpty().finally(() => {
-  persistAndRender();
-});
+if (state.imports.length > previousImportCount) {
+  syncController?.setPending(true);
+  syncController?.updateStatusUI(window.GitHubLedgerSync?.hasToken() ? "connected" : "readonly");
+}
+renderAll();
+initializePurchaseSync();
+
+async function initializePurchaseSync() {
+  if (syncController) {
+    const remote = await syncController.pull({ silent: true });
+    if (remote) {
+      if (syncController.isPending() && window.GitHubLedgerSync?.hasToken()) {
+        await syncController.pushCurrentState({ message: "Sync pending local purchase ledger" }).catch((error) => {
+          console.warn(error);
+        });
+      }
+      return;
+    }
+  }
+  await seedLegacyLedgerIfEmpty();
+}
 
 async function seedLegacyLedgerIfEmpty() {
   if (state.purchases.length) return;
@@ -435,15 +590,12 @@ async function seedLegacyLedgerIfEmpty() {
     if (!response.ok) throw new Error("기본 장부 파일을 읽지 못했습니다.");
     const seed = await response.json();
     if (!Array.isArray(seed.shops) || !Array.isArray(seed.cards) || !Array.isArray(seed.purchases)) return;
-    state = {
+    applyState({
       shops: seed.shops,
       cards: seed.cards,
       purchases: seed.purchases,
       imports: Array.isArray(seed.imports) ? seed.imports : ["legacy-password-seed-v1"],
-    };
-    saveState();
-    document.querySelector("#month-filter").value = "";
-    persistAndRender();
+    });
   } catch (error) {
     console.warn("기본 장부를 불러오지 못했습니다.", error);
   }
