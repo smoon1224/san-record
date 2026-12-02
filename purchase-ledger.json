@@ -9166,6 +9166,15 @@
       "amount": 1000,
       "product": "%(()",
       "createdAt": 1796200208911
+    },
+    {
+      "id": "9db0733d-5115-4e27-8fa0-6bbe70865664",
+      "date": "2026-12-02",
+      "shopId": "shop-12",
+      "cardId": "card-11",
+      "amount": 123,
+      "product": "asfsf",
+      "createdAt": 1796200220555
     }
   ],
   "imports": [
