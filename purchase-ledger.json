@@ -9157,6 +9157,15 @@
       "amount": 100,
       "product": "test",
       "createdAt": 1796200065813
+    },
+    {
+      "id": "d3837645-518f-4182-8162-6d12d2a3c381",
+      "date": "2026-12-02",
+      "shopId": "shop-6",
+      "cardId": "card-3",
+      "amount": 1000,
+      "product": "%(()",
+      "createdAt": 1796200208911
     }
   ],
   "imports": [
